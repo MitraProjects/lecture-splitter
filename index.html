@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture Splitter</title>
+<style>
+:root{--ink:#1c2536;--soft:#5a6478;--line:#d5dae3;--bg:#eef1f6;--card:#fff;--main:#1f4e8c;--mark:#f3b43a;--ok:#1c7a4d;--bad:#b3261e}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:920px;margin:0 auto;padding:36px 20px 80px}
+h1{font-size:34px;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:21px;margin:0 0 10px}
+p{margin:0 0 12px}
+.soft{color:var(--soft)}
+.small{font-size:15px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px;margin-top:20px}
+button,.filebtn{font:inherit;font-weight:600;border-radius:8px;border:1px solid var(--main);background:#fff;color:var(--main);padding:7px 14px;cursor:pointer;display:inline-block}
+button:hover,.filebtn:hover{background:#e8eff9}
+button.big,.filebtn{background:var(--main);color:#fff;padding:12px 22px}
+button.big:hover,.filebtn:hover{background:#173e71}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible,.filebtn:focus-within{outline:3px solid var(--mark);outline-offset:2px}
+#drop{border:2px dashed #a9b4c6;border-radius:10px;padding:30px;text-align:center}
+#drop.over{background:#e8eff9;border-color:var(--main)}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+select,input[type=text]{font:inherit;padding:7px 10px;border:1px solid #a9b4c6;border-radius:8px;background:#fff;color:var(--ink)}
+label.opt{display:block;margin:18px 0 0}
+.bar{height:14px;background:#dde3ec;border-radius:7px;overflow:hidden;margin:10px 0 8px}
+.bar i{display:block;height:100%;width:0;background:var(--main);transition:width .3s}
+video{width:100%;max-height:380px;background:#000;border-radius:8px;display:block}
+#strip{display:flex;gap:3px;margin:12px 0}
+#strip button{border:0;border-radius:4px;background:var(--mark);color:var(--ink);padding:6px 0;min-width:0;overflow:hidden;font-size:15px}
+#strip button:hover{background:#ffc95f}
+ol{list-style:none;margin:14px 0 0;padding:0}
+li{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:82px 1fr;gap:4px 16px}
+li .n{font-weight:700}
+li .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+li input{width:104px;font-variant-numeric:tabular-nums}
+li .t{overflow-wrap:anywhere;margin:0}
+li button,li a.dl{font-size:15px;padding:5px 11px}
+a.dl{font-weight:600;border-radius:8px;background:var(--ok);color:#fff;text-decoration:none;display:inline-block}
+.note{border-left:4px solid var(--mark);background:#fff8e8;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.err{border-left-color:var(--bad);background:#fdeeed}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+@media(max-width:560px){li{grid-template-columns:1fr}}
+</style>
+<script type="importmap">{"imports":{
+"mediabunny":"https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs",
+"aac-encoder":"https://cdn.jsdelivr.net/npm/@mediabunny/aac-encoder@1.66.8/dist/bundles/mediabunny-aac-encoder.min.mjs"
+}}</script>
+</head>
+<body>
+<main>
+<h1>Lecture Splitter</h1>
+<p class="soft">Splits a long lecture video into parts of about 15 minutes, cutting where a topic ends. Your video stays on this computer.</p>
+<div id="msg" class="note err" role="alert" hidden></div>
+
+<section id="s1">
+  <h2>1. Choose your lecture video</h2>
+  <div id="drop">
+    <label class="filebtn">Choose video<input type="file" id="file" accept="video/*,.mkv,.mp4,.mov,.webm,.m4v"></label>
+    <p class="soft small" style="margin:12px 0 0">or drop the file here</p>
+  </div>
+  <label class="opt">Listening: <select id="model">
+    <option value="base">Faster (about 80 to 200 MB download, first time only)</option>
+    <option value="small">More accurate, slower (about 250 to 600 MB download, first time only)</option>
+  </select></label>
+</section>
+
+<section id="s2" hidden>
+  <h2>2. Finding where topics end</h2>
+  <p id="step" aria-live="polite"></p>
+  <div class="bar" role="progressbar" aria-label="Progress"><i id="fill"></i></div>
+  <p id="eta" class="soft small"></p>
+  <p class="soft small">Keep this tab open and the laptop plugged in.</p>
+  <p id="heard" class="small soft"></p>
+</section>
+
+<section id="s3" hidden>
+  <h2>3. Check the cuts</h2>
+  <p>Each part starts at the time shown. Change a time, remove a cut or add one, then approve.</p>
+  <video id="vid" controls playsinline></video>
+  <div id="strip"></div>
+  <button id="add">Add a cut at the video's current position</button>
+  <ol id="list"></ol>
+  <p class="soft small">The topic line shows frequent words and one sentence heard in that part. Sanskrit words may be misspelt.</p>
+  <div class="acts"><button id="go" class="big">Approve and cut the video</button><button id="reset">Back to suggested cuts</button></div>
+</section>
+
+<section id="s4" hidden>
+  <h2>4. Download the parts</h2>
+  <div id="cutting"><p id="cstep" aria-live="polite"></p>
+  <div class="bar" role="progressbar" aria-label="Cutting progress"><i id="cfill"></i></div>
+  <p id="ceta" class="soft small"></p></div>
+  <ol id="out"></ol>
+  <div class="acts"><button id="all" class="big" hidden>Download all parts</button><button id="back" hidden>Change the cuts</button></div>
+</section>
+</main>
+
+<script type="text/plain" id="workersrc">
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
+env.allowLocalModels = false;
+let asr, emb;
+const sizes = {};
+const progress = p => {
+  if (p.status !== 'progress' || !p.total) return;
+  sizes[p.file] = [p.loaded, p.total];
+  let a = 0, b = 0;
+  for (const [x, y] of Object.values(sizes)) { a += x; b += y; }
+  postMessage({ type: 'download', loaded: a, total: b });
+};
+async function loadAsr(size) {
+  const id = size === 'small' ? 'Xenova/whisper-small' : 'onnx-community/whisper-base';
+  let gpu = false;
+  try { gpu = !!(self.navigator.gpu && await navigator.gpu.requestAdapter()); } catch {}
+  if (gpu) {
+    try {
+      asr = await pipeline('automatic-speech-recognition', id, { device: 'webgpu',
+        dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' }, progress_callback: progress });
+      await asr(new Float32Array(16000), { language: 'en', task: 'transcribe', max_new_tokens: 4 });
+      return 'webgpu';
+    } catch (e) { console.warn('Graphics chip not usable, using processor', e); try { await asr?.dispose(); } catch {} }
+  }
+  asr = await pipeline('automatic-speech-recognition', id, { device: 'wasm', dtype: 'q8', progress_callback: progress });
+  return 'wasm';
+}
+const jobs = {
+  loadAsr: d => loadAsr(d.size),
+  async hear(d) {
+    const r = await asr(d.audio, { language: 'en', task: 'transcribe', return_timestamps: true });
+    return r.chunks?.length ? r.chunks : [{ text: r.text, timestamp: [0, null] }];
+  },
+  async embed(d) {
+    if (asr) { try { await asr.dispose(); } catch {} asr = null; }
+    emb ??= await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { device: 'wasm', dtype: 'q8' });
+    const out = [];
+    for (let i = 0; i < d.texts.length; i += 16) {
+      const t = await emb(d.texts.slice(i, i + 16), { pooling: 'mean', normalize: true });
+      for (const v of t.tolist()) out.push(Float32Array.from(v));
+      postMessage({ type: 'embedded', done: Math.min(d.texts.length, i + 16) / d.texts.length });
+    }
+    return out;
+  }
+};
+onmessage = async ({ data }) => {
+  try { postMessage({ type: 'reply', id: data.id, value: await jobs[data.job](data) }); }
+  catch (e) { postMessage({ type: 'reply', id: data.id, error: String(e?.message || e) }); }
+};
+</script>
+
+<script>
+// Turn on the helper file (sw.js) and reload once so it takes effect.
+if ('serviceWorker' in navigator && !crossOriginIsolated && isSecureContext) {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+    let tried = true; try { tried = sessionStorage.getItem('coi'); sessionStorage.setItem('coi', '1'); } catch {}
+    if (!tried && !window.busy) location.reload();
+  }).catch(() => {});
+}
+</script>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const MIN = 60, IDEAL = 15 * MIN;
+const LIMIT = 197e6;          // never hand over a file bigger than this (limit is 200 MB)
+const TARGET = 188e6;         // aim for this when quality has to be reduced
+const FRAME = .05;            // loudness is measured every 0.05 s
+const MAX_REPEAT = 30;        // most seconds repeated at a part's start before it is re-encoded instead
+
+let MB, file, input, vTrack, aTrack, duration, loud, segs, units, bytesPerSec, cuts, suggested, url, outputs = [], worker;
+
+const fmt = s => { s = Math.round(s); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0; return h + ':' + String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const parse = t => { const a = t.trim().split(':').map(Number); return a.length > 3 || a.some(x => !isFinite(x) || x < 0) || !t.trim() ? NaN : a.reduce((s, x) => s * 60 + x, 0); };
+const mins = s => s < 10 ? 'a few seconds' : s < 90 ? Math.round(s / 5) * 5 + ' seconds' : Math.round(s / 60) + ' minutes';
+const about = t => t[0] === 'a' ? 'A' + t.slice(1) : 'About ' + t;
+const mb = b => Math.max(1, Math.round(b / 1e6)) + ' MB';
+const error = t => { $('msg').textContent = t; $('msg').hidden = !t; if (t) $('msg').scrollIntoView({ block: 'center' }); };
+const bar = (id, f) => $(id).style.width = Math.max(0, Math.min(1, f)) * 100 + '%';
+const busy = on => { window.busy = on; if (on) navigator.wakeLock?.request('screen').then(l => window.lock = l).catch(() => {}); else { window.lock?.release(); window.lock = null; } };
+addEventListener('beforeunload', e => { if (window.busy || outputs.some(o => !o.saved)) e.preventDefault(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && window.busy) busy(true); });
+
+// ---------- speech worker ----------
+let nextId = 0; const waiting = {};
+let onDownload = () => {}, onEmbed = () => {};
+function ask(job, data = {}, transfer = []) {
+  if (!worker) {
+    worker = new Worker(URL.createObjectURL(new Blob([$('workersrc').textContent], { type: 'text/javascript' })), { type: 'module' });
+    worker.onmessage = ({ data: d }) => {
+      if (d.type === 'download') onDownload(d);
+      else if (d.type === 'embedded') onEmbed(d.done);
+      else { const w = waiting[d.id]; delete waiting[d.id]; d.error ? w.reject(new Error(d.error)) : w.resolve(d.value); }
+    };
+    worker.onerror = () => { for (const k in waiting) { waiting[k].reject(new Error('The speech tool could not be loaded. Check the internet connection.')); delete waiting[k]; } worker = null; };
+  }
+  return new Promise((resolve, reject) => { const id = nextId++; waiting[id] = { resolve, reject }; worker.postMessage({ id, job, ...data }, transfer); });
+}
+
+// ---------- saved listening, so closing the tab does not lose the work ----------
+const key = () => [file.name, file.size, file.lastModified, $('model').value].join('|');
+const save = (upTo, done) => { try { localStorage.setItem('lecture', JSON.stringify({ key: key(), upTo, done, segs, loud: Array.from(loud, x => Math.round(x * 1e4)) })); } catch {} };
+const load = () => { try { const d = JSON.parse(localStorage.getItem('lecture')); return d?.key === key() ? d : null; } catch { return null; } };
+
+// ---------- 1 and 2: open and listen ----------
+async function open(f) {
+  if (!f || window.busy) return;
+  error('');
+  if (!('AudioDecoder' in window) || !('VideoEncoder' in window)) return error('This browser cannot cut video. Please open this page in the latest Google Chrome or Microsoft Edge on a laptop.');
+  if (outputs.some(o => !o.saved) && !confirm('Some parts are not downloaded yet. Start a new video anyway?')) return;
+  clearOutputs();
+  file = f; busy(true);
+  $('s3').hidden = $('s4').hidden = true; $('s1').hidden = true; $('s2').hidden = false; $('heard').textContent = '';
+  $('step').textContent = 'Opening ' + f.name; $('eta').textContent = ''; bar('fill', 0);
+  try {
+    MB ??= await import('mediabunny').catch(() => { throw new Error('The video tool could not be loaded. Check the internet connection and reload the page.'); });
+    input = new MB.Input({ formats: MB.ALL_FORMATS, source: new MB.BlobSource(f) });
+    try { vTrack = await input.getPrimaryVideoTrack(); aTrack = await input.getPrimaryAudioTrack(); duration = await input.computeDuration(); }
+    catch { throw new Error('This file could not be read as a video. MP4, MOV, MKV and WebM files work.'); }
+    if (!vTrack) throw new Error('This file has no video in it.');
+    if (!aTrack) throw new Error('This video has no sound, so topics cannot be found.');
+    if (!await aTrack.canDecode()) throw new Error('This browser cannot read the sound in this video. Try the latest Google Chrome or Microsoft Edge.');
+    if (url) URL.revokeObjectURL(url);
+    $('vid').src = url = URL.createObjectURL(f);
+    await measure();
+    await listen();
+    await findTopics();
+    busy(false);
+    $('s2').hidden = true; $('s1').hidden = false; $('s3').hidden = false;
+    suggested = cuts.slice(); render();
+    $('s3').scrollIntoView();
+  } catch (e) {
+    console.error(e); busy(false);
+    $('s2').hidden = true; $('s1').hidden = false;
+    error(e.message + (segs?.length ? ' What was heard so far is saved: choose the same video again to continue.' : ''));
+  }
+  $('file').value = '';
+}
+
+async function measure() {
+  bytesPerSec = new Float64Array(Math.ceil(duration) + 2);
+  for (const t of [vTrack, aTrack])
+    for await (const p of new MB.EncodedPacketSink(t).packets(undefined, undefined, { metadataOnly: true }))
+      bytesPerSec[Math.max(0, Math.min(bytesPerSec.length - 1, p.timestamp | 0))] += p.byteLength;
+}
+const bytesIn = (a, b) => { let s = 0; for (let i = Math.floor(a); i < b; i++) s += bytesPerSec[i] || 0; return s; };
+
+async function audio16k(from, to) {
+  const rate = await aTrack.getSampleRate?.() ?? aTrack.sampleRate, n = Math.ceil((to - from) * rate);
+  const ctx = new OfflineAudioContext(1, Math.round((to - from) * 16000), 16000);
+  const buf = ctx.createBuffer(1, n, rate), d = buf.getChannelData(0);
+  for await (const { buffer, timestamp } of new MB.AudioBufferSink(aTrack).buffers(from, to)) {
+    const at = Math.round((timestamp - from) * rate), ch = buffer.numberOfChannels;
+    for (let c = 0; c < ch; c++) { const s = buffer.getChannelData(c);
+      for (let i = Math.max(0, -at), e = Math.min(s.length, n - at); i < e; i++) d[at + i] += s[i] / ch; }
+  }
+  const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start();
+  return (await ctx.startRendering()).getChannelData(0);
+}
+
+async function listen() {
+  const saved = load();
+  segs = saved?.segs || []; loud = new Float32Array(Math.ceil(duration / FRAME) + 1);
+  if (saved) saved.loud.forEach((x, i) => loud[i] = x / 1e4);
+  if (saved?.done) return;
+  let pos = saved?.upTo || 0;
+  $('step').textContent = 'Getting the speech tool ready';
+  onDownload = d => { $('step').textContent = 'Downloading the speech tool (first time only)'; bar('fill', d.loaded / d.total); $('eta').textContent = mb(d.loaded) + ' of ' + mb(d.total); };
+  let how;
+  try { how = await ask('loadAsr', { size: $('model').value }); }
+  catch (e) { worker?.terminate(); worker = null; console.error(e); throw new Error('The speech tool could not be downloaded. Check the internet connection and try again.'); }
+  onDownload = () => {};
+  $('step').textContent = 'Listening to the lecture'; $('eta').textContent = 'Working out how long this will take'; bar('fill', pos / duration);
+  const began = performance.now(), first = pos; let count = 0;
+  while (pos < duration - .3) {
+    let end = Math.min(duration, pos + 28);
+    let pcm = await audio16k(pos, end);
+    const f0 = Math.round(pos / FRAME), step = 16000 * FRAME, nf = Math.ceil(pcm.length / step);
+    for (let i = 0; i < nf; i++) { let s = 0; const a = i * step, b = Math.min(pcm.length, a + step); for (let j = a; j < b; j++) s += pcm[j] * pcm[j]; loud[f0 + i] = Math.sqrt(s / (b - a || 1)); }
+    if (end < duration) { // end this piece at the quietest moment so no word is cut
+      let best = 1e9, at = nf - 1;
+      for (let i = Math.round(18 / FRAME); i < nf - 4; i++) { let s = 0; for (let j = -3; j <= 3; j++) s += loud[f0 + i + j]; if (s <= best) { best = s; at = i; } }
+      end = pos + at * FRAME; pcm = pcm.slice(0, at * step);
+    }
+    let peak = 0; for (let i = f0; i < Math.round(end / FRAME); i++) peak = Math.max(peak, loud[i]);
+    if (peak > .004) {
+      const got = await ask('hear', { audio: pcm }, [pcm.buffer]);
+      let last = '', same = 0;
+      for (const c of got) {
+        const text = c.text.trim(); if (!/[\p{L}]/u.test(text) || /^[\[(].*[\])]$/.test(text)) continue;
+        same = text === last ? same + 1 : 0; last = text; if (same > 1) continue;
+        const a = pos + (c.timestamp[0] ?? 0), b = Math.min(end, c.timestamp[1] == null ? end : pos + c.timestamp[1]);
+        if (a < end) segs.push([+a.toFixed(2), +Math.max(a + .1, b).toFixed(2), text]);
+      }
+      if (last) $('heard').textContent = 'Heard at ' + fmt(pos) + ': ' + last.slice(-140);
+    }
+    pos = end; count++;
+    bar('fill', pos / duration);
+    const spent = (performance.now() - began) / 1000;
+    $('step').textContent = 'Listening to the lecture: ' + fmt(pos) + ' of ' + fmt(duration);
+    if (count > 2) $('eta').textContent = about(mins(spent / (pos - first) * (duration - pos))) + ' left' + (how === 'wasm' ? ' (using the processor)' : '');
+    if (count % 8 === 0) save(pos, false);
+  }
+  save(duration, true);
+}
+
+// ---------- topics ----------
+const START = /^(so |ok(ay)?,? |now,? |and |alright,? |right,? )*(next|now (let|we|coming)|let us (now )?(move|go to|look at|see|start|take up|turn)|let's (now )?(move|go to|look at|start|turn)|moving on|coming to|we (will |shall )?(now )?(move|turn|come|go) (on )?to|(the )?(next|second|third|fourth|fifth|last|final) (topic|part|point|section|chapter|verse|sutra|one is)|another (topic|important)|today we)/i;
+const END = /(that is all about|that's all about|this is (all )?about|any (questions|doubts)|with this we (finish|complete|end|conclude)|we have (completed|finished|seen)|so much for|to (summari[sz]e|conclude))/i;
+
+function quiet(t) { // quietest point close to t, and how long the pause there is
+  const a = Math.max(2, Math.round((t - 1) / FRAME)), b = Math.min(loud.length - 3, Math.round((t + 1.5) / FRAME));
+  let best = 1e9, at = Math.round(t / FRAME);
+  for (let i = a; i <= b; i++) { const s = loud[i - 2] + loud[i - 1] + loud[i] + loud[i + 1] + loud[i + 2]; if (s < best) { best = s; at = i; } }
+  const lim = Math.max(.004, best / 5 * 1.8); let l = at, r = at;
+  while (l > 0 && loud[l - 1] < lim && at - l < 100) l--;
+  while (r < loud.length - 1 && loud[r + 1] < lim && r - at < 100) r++;
+  return [Math.min(duration, (l + r) / 2 * FRAME), (r - l) * FRAME];
+}
+
+async function findTopics() {
+  $('step').textContent = 'Comparing what is said to find where topics end'; $('eta').textContent = ''; bar('fill', 0);
+  units = []; let cur = null;
+  for (const [a, b, text] of segs) {
+    const bits = text.match(/[^.?!।]+[.?!।]*\s*/g) || [text]; let t = a;
+    for (const bit of bits) {
+      const e = t + (b - a) * bit.length / text.length;
+      if (cur && a - cur.b > 4) { units.push(cur); cur = null; }
+      cur = cur ? { a: cur.a, b: e, text: cur.text + ' ' + bit.trim() } : { a: t, b: e, text: bit.trim() };
+      const words = cur.text.split(/\s+/).length;
+      if ((/[.?!।]["']?$/.test(cur.text) && words > 3) || words > 45) { units.push(cur); cur = null; }
+      t = e;
+    }
+  }
+  if (cur) units.push(cur);
+  if (units.length < 5) throw new Error('Almost no speech was heard in this video, so topics cannot be found.');
+  onEmbed = f => bar('fill', f);
+  const vecs = await ask('embed', { texts: units.map(u => u.text) });
+  units.forEach((u, i) => u.v = vecs[i]);
+  worker.terminate(); worker = null; // frees memory before cutting
+
+  const n = units.length, D = vecs[0].length;
+  const avg = (i, j) => { const s = new Float64Array(D); for (let k = i; k < j; k++) for (let d = 0; d < D; d++) s[d] += units[k].v[d]; return s; };
+  const z = arr => { const ok = arr.filter(x => x != null), m = ok.reduce((a, b) => a + b, 0) / ok.length, sd = Math.sqrt(ok.reduce((a, b) => a + (b - m) ** 2, 0) / ok.length) || 1; return arr.map(x => x == null ? 0 : (x - m) / sd); };
+  const score = new Float64Array(n);
+  for (const span of [60, 180]) {
+    const depth = units.map((u, i) => { // how different the talk after point i is from the talk before it
+      if (!i) return null; let l = i, r = i;
+      while (l > 0 && units[i - 1].b - units[l - 1].a <= span) l--; while (r < n && units[r].b - u.a <= span) r++;
+      if (l === i) l--; if (r === i) r++;
+      return 1 - cos(avg(l, i), avg(i, r));
+    });
+    z(depth).forEach((x, i) => score[i] += x / 2);
+  }
+  const at = units.map((u, i) => i ? quiet((units[i - 1].b + u.a) / 2) : [0, 0]);
+  for (let i = 1; i < n; i++) {
+    score[i] += Math.min(at[i][1], 3) / 3 * .5;
+    if (START.test(units[i].text)) score[i] += 1;
+    if (END.test(units[i - 1].text)) score[i] += .7;
+    if (!/[.?!।]["']?$/.test(units[i - 1].text)) score[i] -= 1.5; // sentence not finished
+  }
+  // Best set of cuts overall: strong topic changes, with parts near 15 minutes.
+  const T = i => i === n ? duration : at[i][0], cost = new Float64Array(n + 1).fill(Infinity), from = new Int32Array(n + 1); cost[0] = 0;
+  for (let j = 1; j <= n; j++) for (let i = 0; i < j; i++) {
+    const len = T(j) - T(i); if (i && len < 4 * MIN || j < n && len < 4 * MIN) continue;
+    const c = cost[i] + 6 * (len / IDEAL - 1) ** 2 - (j < n ? score[j] : 0);
+    if (c < cost[j]) { cost[j] = c; from[j] = i; }
+  }
+  cuts = []; for (let j = from[n]; j > 0; j = from[j]) cuts.unshift(Math.round(T(j) * 10) / 10);
+}
+function cos(a, b) { let x = 0, p = 0, q = 0; for (let i = 0; i < a.length; i++) { x += a[i] * b[i]; p += a[i] * a[i]; q += b[i] * b[i]; } return x / (Math.sqrt(p * q) || 1); }
+
+const STOP = new Set(("a about above after again all also am an and any are as at be because been before being below between both but by came can cannot come comes could did do does doing done down each even every few first for from further get gets getting give given go goes going gone good got had has have having he her here hers him his how however i if in into is it its itself just keep kind know last let like little look lot made make makes many may maybe me mean means might more most much must my need never next no nor not now of off ok okay on once one ones only or other our out over own part please point put right said same saw say saying says second see seen shall she should show so some something start still such sure take taken talk talking tell than that the their them then there therefore these they thing things think this those three through time to today too two under until up us use used uses using very want was way we well went were what when where whether which while who whom whose why will with within without word words would yes yet you your actually basically really number called example different again already simply let's that's it's don't we're you're i'm").split(' '));
+function topic(a, b) { // key words of the part, then the most typical sentence actually spoken in it
+  const inside = u => (u.a + u.b) / 2 >= a && (u.a + u.b) / 2 < b, mine = units.filter(inside);
+  if (!mine.length) return 'No speech heard in this part.';
+  const tally = us => { const m = {}; for (const u of us) for (const w of new Set(u.text.toLowerCase().match(/[\p{L}\p{M}][\p{L}\p{M}'-]{2,}/gu) || [])) if (!STOP.has(w)) m[w] = (m[w] || 0) + 1; return m; };
+  const here = tally(mine), all = tally(units);
+  const words = Object.keys(here).filter(w => here[w] > 1).map(w => [w, here[w] * (.3 + here[w] / all[w])]).sort((x, y) => y[1] - x[1]).slice(0, 4).map(x => x[0]);
+  const mean = us => { const s = new Float64Array(us[0].v.length); us.forEach(u => u.v.forEach((x, i) => s[i] += x)); return s; };
+  const c = mean(mine), g = mean(units);
+  let best = mine[0], top = -9;
+  for (const u of mine) { const k = u.text.split(/\s+/).length; const s = cos(u.v, c) - .5 * cos(u.v, g) - (k < 7 ? .4 : k > 20 ? .15 : 0) - (/\?$/.test(u.text) ? .1 : 0); if (s > top) { top = s; best = u; } }
+  let say = best.text.split(/\s+/); say = say.length > 16 ? say.slice(0, 16).join(' ') + '…' : say.join(' ');
+  return (words.length ? words.join(', ') + ': ' : '') + '“' + say + '”';
+}
+
+// ---------- 3: check the cuts ----------
+const edges = () => [0, ...cuts, duration];
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function play(t) { const v = $('vid'); v.currentTime = Math.max(0, t); v.play().catch(() => {}); v.scrollIntoView({ block: 'center' }); }
+function render() {
+  const E = edges(); $('list').replaceChildren(); $('strip').replaceChildren();
+  for (let i = 0; i < E.length - 1; i++) {
+    const a = E[i], b = E[i + 1], size = bytesIn(a, b);
+    const s = el('button', { textContent: i + 1, title: 'Part ' + (i + 1) + ', from ' + fmt(a), onclick: () => play(a) }); s.style.flex = (b - a) + ' 1 0'; $('strip').append(s);
+    const row = el('div', { className: 'row' });
+    if (i) {
+      const inp = el('input', { type: 'text', value: fmt(a) }); inp.setAttribute('aria-label', 'Part ' + (i + 1) + ' starts at');
+      inp.onchange = () => { const t = parse(inp.value); if (!(t >= 1 && t <= duration - 1) || cuts.some((c, k) => k !== i - 1 && Math.abs(c - t) < 1)) { error('“' + inp.value + '” cannot be used. Type a time inside the video, like 0:15:30, that is not already a cut.'); inp.value = fmt(a); return; } error(''); cuts[i - 1] = t; cuts.sort((x, y) => x - y); render(); };
+      row.append(inp, el('button', { textContent: 'Hear this cut', onclick: () => play(a - 5) }), el('button', { textContent: 'Remove', onclick: () => { cuts.splice(i - 1, 1); render(); } }));
+    } else row.append(el('span', { textContent: 'Starts at 0:00:00' }));
+    const info = fmt(b - a) + ' long' + (size > LIMIT * .985 ? ', quality will be reduced to stay under 200 MB' : ', about ' + mb(size));
+    $('list').append(el('li', {}, el('span', { className: 'n', textContent: 'Part ' + (i + 1) }), el('div', {}, row, el('p', { className: 't', textContent: topic(a, b) }), el('p', { className: 'soft small t', textContent: info }))));
+  }
+}
+$('add').onclick = () => { const t = Math.round($('vid').currentTime * 10) / 10; if (t < 1 || t > duration - 1 || cuts.some(c => Math.abs(c - t) < 1)) return error('Move the video to the place where you want the cut, then press the button again.'); error(''); cuts.push(t); cuts.sort((a, b) => a - b); render(); };
+$('reset').onclick = () => { error(''); cuts = suggested.slice(); render(); };
+
+// ---------- 4: cut ----------
+function clearOutputs() { outputs.forEach(o => URL.revokeObjectURL(o.url)); outputs = []; $('out').replaceChildren(); $('all').hidden = $('back').hidden = true; }
+
+async function makePart(a, b, onProgress, onTry) {
+  const vc = await vTrack.getCodec?.() ?? vTrack.codec, ac = await aTrack.getCodec?.() ?? aTrack.codec, len = b - a;
+  const canCopy = ['avc', 'hevc'].includes(vc);
+  const keyFrame = await new MB.EncodedPacketSink(vTrack).getKeyPacket(a, { metadataOnly: true });
+  const repeat = keyFrame ? a - keyFrame.timestamp : 0;
+  const w = await vTrack.getDisplayWidth?.() ?? vTrack.displayWidth, h = await vTrack.getDisplayHeight?.() ?? vTrack.displayHeight;
+  const size = bytesIn(a - (canCopy ? repeat : 0), b);
+  const soundRate = ac === 'aac' ? (await aTrack.computePacketStats(400)).averageBitrate : 128000;
+  const wasRate = size * 8 / len - soundRate;
+  let rate = null; // null means: copy the picture untouched
+  if (!canCopy || repeat > MAX_REPEAT || size > LIMIT * .985) rate = Math.min(TARGET * 8 / len - soundRate, wasRate * (vc === 'avc' ? 1.1 : 1.6));
+  let cap = 1080; // largest picture height allowed; lowered if a try comes out too big
+  for (let attempt = 0; attempt < 9; attempt++) {
+    onTry(attempt);
+    const output = new MB.Output({ format: new MB.Mp4OutputFormat(), target: new MB.BufferTarget() });
+    const video = {};
+    if (rate) {
+      if (rate < 60000) throw new Error('This part is too long to fit under 200 MB. Add another cut inside it.');
+      Object.assign(video, { codec: 'avc', forceTranscode: true, quality: new MB.Quality({ bitrate: Math.round(rate), bitrateMode: 'variable' }) });
+      const tall = Math.min(cap, rate < 350e3 ? 480 : rate < 900e3 ? 720 : 1080);
+      if (Math.min(w, h) > tall) { const k = tall / Math.min(w, h); video.width = Math.round(w * k / 2) * 2; video.height = Math.round(h * k / 2) * 2; video.fit = 'contain'; }
+      else if (w % 2 || h % 2) { video.width = w - w % 2; video.height = h - h % 2; video.fit = 'fill'; }
+      const fps = (await vTrack.computePacketStats(200)).averagePacketRate; if (fps > 31) video.frameRate = 30;
+    }
+    const conv = await MB.Conversion.init({ input, output, tracks: 'primary', trim: { start: a, end: b }, video,
+      audio: ac === 'aac' ? {} : { codec: 'aac', quality: new MB.Quality({ bitrate: 128000 }) },
+      copy: { shiftTolerance: Infinity, boundaryPolicy: 'expand' }, showWarnings: false });
+    if (!conv.isValid || conv.discardedTracks.some(d => d.track === vTrack || d.track === aTrack)) { console.error('discarded', JSON.stringify(conv.discardedTracks.map(d => [d.reason, d.track.type]))); throw new Error('This browser cannot convert this kind of video. Try the latest Google Chrome or Microsoft Edge.'); }
+    conv.onProgress = onProgress;
+    await conv.execute();
+    const buf = output.target.buffer;
+    if (buf.byteLength <= LIMIT) return { blob: new Blob([buf], { type: 'video/mp4' }), reduced: !!rate && size > LIMIT * .985, repeat: rate ? 0 : repeat };
+    console.info('Try', attempt + 1, 'gave', mb(buf.byteLength));
+    if (rate) { // still too big: lower the quality, and from the second try the picture size too
+      if (attempt) cap = Math.max(240, Math.min(cap, w, h) * .85);
+      rate *= Math.min(.95, TARGET / buf.byteLength);
+    } else rate = TARGET * 8 / len - soundRate;
+  }
+  throw new Error('This part could not be brought under 200 MB. Add another cut inside it.');
+}
+
+$('go').onclick = async () => {
+  if (window.busy) return;
+  error(''); clearOutputs(); busy(true); $('vid').pause();
+  $('s1').hidden = $('s3').hidden = true; $('s4').hidden = false; $('cutting').hidden = false; bar('cfill', 0); $('ceta').textContent = ''; $('s4').scrollIntoView();
+  const E = edges(), n = E.length - 1, base = file.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|#%&']+/g, ' ').replace(/\s+/g, ' ').trim() || 'lecture';
+  try {
+    // Re-making the picture takes far longer than copying it, so parts are weighted for the time estimate.
+    const copies = ['avc', 'hevc'].includes(await vTrack.getCodec?.() ?? vTrack.codec);
+    const work = Array.from({ length: n }, (_, i) => (E[i + 1] - E[i]) * (copies && bytesIn(E[i], E[i + 1]) <= LIMIT * .985 ? .02 : 1)), total = work.reduce((x, y) => x + y, 0);
+    let before = 0;
+    if (!await MB.canEncodeAudio('aac')) (await import('aac-encoder')).registerAacEncoder();
+    for (let i = 0; i < n; i++) {
+      let shown = 0, began = 0; const rest = total - before - work[i];
+      const r = await makePart(E[i], E[i + 1], p => {
+        if (performance.now() - shown < 250) return; shown = performance.now();
+        const s = (performance.now() - began) / 1000; bar('cfill', (before + p * work[i]) / total);
+        if (s > 5 && p > .01) $('ceta').textContent = about(mins(s / (p * work[i]) * ((1 - p) * work[i] + rest))) + ' left';
+      }, tries => { began = performance.now(); $('ceta').textContent = ''; $('cstep').textContent = 'Cutting part ' + (i + 1) + ' of ' + n + (tries ? ' (still too big, trying again with lower quality)' : ''); }).catch(e => { throw new Error('Part ' + (i + 1) + ': ' + (e.message || e)); });
+      const name = base + ' part ' + String(i + 1).padStart(2, '0') + '.mp4', o = { url: URL.createObjectURL(r.blob), name, saved: false }; outputs.push(o);
+      o.a = el('a', { className: 'dl', href: o.url, download: name, textContent: 'Download', onclick: () => { o.saved = true; o.a.textContent = 'Download again'; } });
+      const info = fmt(E[i]) + ' to ' + fmt(E[i + 1]) + ', ' + mb(r.blob.size) + (r.reduced ? ', quality reduced to fit' : '') + (r.repeat >= 1 ? ', begins ' + Math.round(r.repeat) + ' s early so the picture starts cleanly' : '');
+      $('out').append(el('li', {}, el('span', { className: 'n', textContent: 'Part ' + (i + 1) }), el('div', {}, el('p', { className: 't', textContent: name }), el('div', { className: 'row' }, o.a, el('span', { className: 'soft small', textContent: info })))));
+      before += work[i]; bar('cfill', before / total);
+    }
+    $('cutting').hidden = true; $('all').hidden = false;
+  } catch (e) { console.error(e); $('cutting').hidden = true; error(e.message); }
+  $('back').hidden = false; $('s1').hidden = false; busy(false);
+};
+$('back').onclick = () => { if (outputs.some(o => !o.saved) && !confirm('Parts not downloaded yet will be cleared when you cut again. Go back?')) return; error(''); $('s3').hidden = false; $('s3').scrollIntoView(); };
+$('all').onclick = async () => { for (const o of outputs) { o.a.click(); await new Promise(r => setTimeout(r, 1200)); } };
+
+$('file').onchange = e => open(e.target.files[0]);
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); open(e.dataTransfer.files[0]); };
+</script>
+</body>
+</html>
