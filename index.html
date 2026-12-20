@@ -80,7 +80,7 @@ a.dl{font-weight:600;border-radius:8px;background:var(--ok);color:#fff;text-deco
 
 <section id="s3" hidden>
   <h2>3. Check the cuts</h2>
-  <p>Each part starts at the time shown. Change a time, remove a cut or add one, then approve.</p>
+  <p>Each part shows from which time to which time it runs. Change a start time, remove a cut or add one, then approve.</p>
   <video id="vid" controls playsinline></video>
   <div id="strip"></div>
   <button id="add">Add a cut at the video's current position</button>
@@ -393,13 +393,13 @@ function render() {
   const E = edges(); $('list').replaceChildren(); $('strip').replaceChildren();
   for (let i = 0; i < E.length - 1; i++) {
     const a = E[i], b = E[i + 1], size = bytesIn(a, b);
-    const s = el('button', { textContent: i + 1, title: 'Part ' + (i + 1) + ', from ' + fmt(a), onclick: () => play(a) }); s.style.flex = (b - a) + ' 1 0'; $('strip').append(s);
+    const s = el('button', { textContent: i + 1, title: 'Part ' + (i + 1) + ', from ' + fmt(a) + ' to ' + fmt(b), onclick: () => play(a) }); s.style.flex = (b - a) + ' 1 0'; $('strip').append(s);
     const row = el('div', { className: 'row' });
     if (i) {
       const inp = el('input', { type: 'text', value: fmt(a) }); inp.setAttribute('aria-label', 'Part ' + (i + 1) + ' starts at');
       inp.onchange = () => { const t = parse(inp.value); if (!(t >= 1 && t <= duration - 1) || cuts.some((c, k) => k !== i - 1 && Math.abs(c - t) < 1)) { error('“' + inp.value + '” cannot be used. Type a time inside the video, like 0:15:30, that is not already a cut.'); inp.value = fmt(a); return; } error(''); cuts[i - 1] = t; cuts.sort((x, y) => x - y); render(); };
-      row.append(inp, el('button', { textContent: 'Hear this cut', onclick: () => play(a - 5) }), el('button', { textContent: 'Remove', onclick: () => { cuts.splice(i - 1, 1); render(); } }));
-    } else row.append(el('span', { textContent: 'Starts at 0:00:00' }));
+      row.append('From', inp, 'to ' + fmt(b), el('button', { textContent: 'Hear this cut', onclick: () => play(a - 5) }), el('button', { textContent: 'Remove', onclick: () => { cuts.splice(i - 1, 1); render(); } }));
+    } else row.append('From 0:00:00 to ' + fmt(b));
     const info = fmt(b - a) + ' long' + (size > LIMIT * .985 ? ', quality will be reduced to stay under 200 MB' : ', about ' + mb(size));
     $('list').append(el('li', {}, el('span', { className: 'n', textContent: 'Part ' + (i + 1) }), el('div', {}, row, el('p', { className: 't', textContent: topic(a, b) }), el('p', { className: 'soft small t', textContent: info }))));
   }
